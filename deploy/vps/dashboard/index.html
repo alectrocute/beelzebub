@@ -18,6 +18,11 @@
       --line: #3a342a;
       --ok: #7cb87a;
       --warn: #d4a017;
+      --ssh: #e8a54b;
+      --http: #7a9ec8;
+      --tcp: #9a8f7a;
+      --telnet: #c87a7a;
+      --mcp: #8a9a6a;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -125,6 +130,10 @@
       color: var(--amber);
     }
 
+    section {
+      margin-bottom: 2.5rem;
+    }
+
     section h2 {
       font-family: Syne, system-ui, sans-serif;
       font-size: 1rem;
@@ -133,6 +142,51 @@
       text-transform: uppercase;
       letter-spacing: 0.08em;
       margin-bottom: 1rem;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .section-head h2 {
+      margin-bottom: 0;
+    }
+
+    .log-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .log-controls select,
+    .log-controls input {
+      background: var(--bg-elevated);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.75rem;
+      padding: 0.4rem 0.6rem;
+      outline: none;
+    }
+
+    .log-controls select:focus,
+    .log-controls input:focus {
+      border-color: var(--amber-dim);
+    }
+
+    .log-controls input {
+      min-width: 10rem;
+    }
+
+    .log-meta {
+      color: var(--muted);
+      font-size: 0.7rem;
     }
 
     .services {
@@ -173,6 +227,108 @@
       letter-spacing: 0.06em;
     }
 
+    .log-feed {
+      border: 1px solid var(--line);
+      background: var(--bg-elevated);
+      max-height: min(70vh, 640px);
+      overflow: auto;
+    }
+
+    .log-empty {
+      padding: 2rem 1.25rem;
+      color: var(--muted);
+      font-size: 0.85rem;
+      text-align: center;
+    }
+
+    .log-row {
+      display: grid;
+      grid-template-columns: 7.5rem 4.5rem 1fr;
+      gap: 0.75rem;
+      padding: 0.85rem 1rem;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+      animation: fadeIn 0.25s ease;
+    }
+
+    .log-row:last-child {
+      border-bottom: none;
+    }
+
+    .log-row:hover {
+      background: rgba(232, 165, 75, 0.04);
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .log-time {
+      color: var(--muted);
+      font-size: 0.7rem;
+      line-height: 1.4;
+      padding-top: 0.15rem;
+    }
+
+    .log-proto {
+      font-size: 0.65rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 0.2rem 0.4rem;
+      border: 1px solid var(--line);
+      text-align: center;
+      width: fit-content;
+    }
+
+    .log-proto.ssh { color: var(--ssh); border-color: rgba(232, 165, 75, 0.35); }
+    .log-proto.http { color: var(--http); border-color: rgba(122, 158, 200, 0.35); }
+    .log-proto.tcp { color: var(--tcp); border-color: rgba(154, 143, 122, 0.35); }
+    .log-proto.telnet { color: var(--telnet); border-color: rgba(200, 122, 122, 0.35); }
+    .log-proto.mcp { color: var(--mcp); border-color: rgba(138, 154, 106, 0.35); }
+
+    .log-body {
+      min-width: 0;
+    }
+
+    .log-title {
+      font-size: 0.85rem;
+      color: var(--ink);
+      word-break: break-word;
+    }
+
+    .log-title .cmd {
+      color: var(--amber);
+    }
+
+    .log-detail {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      margin-top: 0.4rem;
+      color: var(--muted);
+      font-size: 0.7rem;
+    }
+
+    .log-detail span strong {
+      color: var(--ink);
+      font-weight: 400;
+    }
+
+    .log-output {
+      margin-top: 0.5rem;
+      padding: 0.5rem 0.65rem;
+      background: rgba(0, 0, 0, 0.25);
+      border-left: 2px solid var(--line);
+      color: var(--muted);
+      font-size: 0.7rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 6rem;
+      overflow: auto;
+    }
+
     footer {
       margin-top: 3rem;
       color: var(--muted);
@@ -188,6 +344,18 @@
 
     footer a:hover {
       text-decoration: underline;
+    }
+
+    @media (max-width: 640px) {
+      .log-row {
+        grid-template-columns: 1fr;
+        gap: 0.4rem;
+      }
+
+      .log-controls input {
+        min-width: 0;
+        width: 100%;
+      }
     }
   </style>
 </head>
@@ -215,12 +383,33 @@
   </div>
 
   <section>
+    <div class="section-head">
+      <h2>Event log</h2>
+      <div class="log-controls">
+        <select id="protoFilter" aria-label="Filter by protocol">
+          <option value="">all protocols</option>
+          <option value="SSH">SSH</option>
+          <option value="HTTP">HTTP</option>
+          <option value="TCP">TCP</option>
+          <option value="TELNET">TELNET</option>
+          <option value="MCP">MCP</option>
+        </select>
+        <input id="searchFilter" type="search" placeholder="filter ip, user, cmd…" aria-label="Search events" />
+        <span class="log-meta" id="logMeta">—</span>
+      </div>
+    </div>
+    <div class="log-feed" id="logFeed" aria-live="polite">
+      <div class="log-empty">Loading events…</div>
+    </div>
+  </section>
+
+  <section>
     <h2>Exposed decoys</h2>
     <div class="services" id="services"></div>
   </section>
 
   <footer>
-    Metrics refresh every 5s · <a href="/api/metrics">/api/metrics</a> · <a href="/logs/beelzebub.log">/logs/beelzebub.log</a> · Admin SSH on 22
+    Metrics &amp; logs refresh every 5s · <a href="/api/metrics">/api/metrics</a> · <a href="/logs/beelzebub.log">/logs/beelzebub.log</a> · Admin SSH on 22
   </footer>
 
   <script>
@@ -247,6 +436,17 @@
       telnet: "beelzebub_telnet_events_total",
       mcp: "beelzebub_mcp_events_total",
     };
+
+    const MAX_EVENTS = 200;
+    let allEvents = [];
+
+    function escapeHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
 
     function renderServices() {
       const el = document.getElementById("services");
@@ -276,7 +476,121 @@
       document.getElementById(id).textContent = Number.isFinite(n) ? String(Math.floor(n)) : "0";
     }
 
-    async function refresh() {
+    function parseLogLines(text) {
+      const lines = text.split("\n");
+      const events = [];
+      for (let i = lines.length - 1; i >= 0 && events.length < MAX_EVENTS; i--) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        try {
+          const row = JSON.parse(line);
+          const ev = row.event || {};
+          events.push({
+            datetime: ev.DateTime || "",
+            protocol: (ev.Protocol || "").toUpperCase(),
+            status: ev.Status || row.status || "",
+            msg: ev.Msg || row.msg || "",
+            command: ev.Command || "",
+            commandOutput: ev.CommandOutput || "",
+            sourceIp: ev.SourceIp || (ev.RemoteAddr || "").split(":")[0] || "",
+            sourcePort: ev.SourcePort || "",
+            user: ev.User || "",
+            password: ev.Password || "",
+            httpMethod: ev.HTTPMethod || "",
+            requestURI: ev.RequestURI || "",
+            userAgent: ev.UserAgent || "",
+            description: ev.Description || "",
+            handler: ev.Handler || "",
+            id: ev.ID || "",
+          });
+        } catch (_) {
+          /* skip non-JSON lines */
+        }
+      }
+      return events;
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return escapeHtml(iso);
+      return d.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+    }
+
+    function eventTitle(ev) {
+      if (ev.command) {
+        return `<span class="cmd">${escapeHtml(ev.command)}</span>`;
+      }
+      if (ev.httpMethod || ev.requestURI) {
+        return `${escapeHtml(ev.httpMethod || "HTTP")} <span class="cmd">${escapeHtml(ev.requestURI || "/")}</span>`;
+      }
+      return escapeHtml(ev.msg || ev.description || "event");
+    }
+
+    function eventMatches(ev, proto, q) {
+      if (proto && ev.protocol !== proto) return false;
+      if (!q) return true;
+      const hay = [
+        ev.sourceIp, ev.user, ev.command, ev.msg, ev.requestURI,
+        ev.httpMethod, ev.description, ev.handler, ev.status, ev.userAgent,
+      ].join(" ").toLowerCase();
+      return hay.includes(q);
+    }
+
+    function renderLogs() {
+      const feed = document.getElementById("logFeed");
+      const proto = document.getElementById("protoFilter").value;
+      const q = document.getElementById("searchFilter").value.trim().toLowerCase();
+      const filtered = allEvents.filter((ev) => eventMatches(ev, proto, q));
+
+      document.getElementById("logMeta").textContent =
+        filtered.length === allEvents.length
+          ? `${allEvents.length} recent`
+          : `${filtered.length} / ${allEvents.length}`;
+
+      if (!filtered.length) {
+        feed.innerHTML = `<div class="log-empty">${
+          allEvents.length ? "No events match this filter." : "No events yet — waiting for decoy traffic."
+        }</div>`;
+        return;
+      }
+
+      feed.innerHTML = filtered.map((ev) => {
+        const protoClass = (ev.protocol || "tcp").toLowerCase();
+        const bits = [];
+        if (ev.sourceIp) bits.push(`<span>from <strong>${escapeHtml(ev.sourceIp)}${ev.sourcePort ? ":" + escapeHtml(ev.sourcePort) : ""}</strong></span>`);
+        if (ev.status) bits.push(`<span>status <strong>${escapeHtml(ev.status)}</strong></span>`);
+        if (ev.user) bits.push(`<span>user <strong>${escapeHtml(ev.user)}</strong></span>`);
+        if (ev.password) bits.push(`<span>pass <strong>${escapeHtml(ev.password)}</strong></span>`);
+        if (ev.handler) bits.push(`<span>handler <strong>${escapeHtml(ev.handler)}</strong></span>`);
+        if (ev.msg && ev.command) bits.push(`<span>${escapeHtml(ev.msg)}</span>`);
+        if (ev.userAgent) bits.push(`<span>ua <strong>${escapeHtml(ev.userAgent.slice(0, 80))}</strong></span>`);
+
+        const output = ev.commandOutput
+          ? `<div class="log-output">${escapeHtml(ev.commandOutput.slice(0, 800))}</div>`
+          : "";
+
+        return `
+          <article class="log-row">
+            <div class="log-time">${formatTime(ev.datetime)}</div>
+            <div class="log-proto ${protoClass}">${escapeHtml(ev.protocol || "?")}</div>
+            <div class="log-body">
+              <div class="log-title">${eventTitle(ev)}</div>
+              ${bits.length ? `<div class="log-detail">${bits.join("")}</div>` : ""}
+              ${output}
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    async function refreshMetrics() {
       const status = document.getElementById("status");
       try {
         const res = await fetch("/api/metrics", { cache: "no-store" });
@@ -297,6 +611,27 @@
         status.classList.add("err");
       }
     }
+
+    async function refreshLogs() {
+      try {
+        const res = await fetch("/logs/beelzebub.log", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        allEvents = parseLogLines(await res.text());
+        renderLogs();
+      } catch (e) {
+        if (!allEvents.length) {
+          document.getElementById("logFeed").innerHTML =
+            `<div class="log-empty">Log unreachable (${escapeHtml(e.message)}).</div>`;
+        }
+      }
+    }
+
+    async function refresh() {
+      await Promise.all([refreshMetrics(), refreshLogs()]);
+    }
+
+    document.getElementById("protoFilter").addEventListener("change", renderLogs);
+    document.getElementById("searchFilter").addEventListener("input", renderLogs);
 
     renderServices();
     refresh();
