@@ -66,6 +66,17 @@
       color: #d66;
     }
 
+    .meta a {
+      color: var(--amber);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.15s ease;
+    }
+
+    .meta a:hover {
+      border-bottom-color: var(--amber);
+    }
+
     .hero-stat {
       margin-bottom: 2.5rem;
     }
@@ -169,6 +180,15 @@
       border-top: 1px solid var(--line);
       padding-top: 1rem;
     }
+
+    footer a {
+      color: var(--amber);
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      text-decoration: underline;
+    }
   </style>
 </head>
 <body>
@@ -177,6 +197,7 @@
     <div class="meta">
       <div id="status" class="status">connecting…</div>
       <div id="updated">—</div>
+      <div style="margin-top:0.4rem"><a href="/logs/beelzebub.log" target="_blank" rel="noopener">raw logs →</a></div>
     </div>
   </header>
 
@@ -199,7 +220,7 @@
   </section>
 
   <footer>
-    Metrics refresh every 5s · Prometheus via /api/metrics · Admin SSH remains on port 22
+    Metrics refresh every 5s · <a href="/api/metrics">/api/metrics</a> · <a href="/logs/beelzebub.log">/logs/beelzebub.log</a> · Admin SSH on 22
   </footer>
 
   <script>
