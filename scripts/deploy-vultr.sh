@@ -6,11 +6,11 @@
 #   ./scripts/deploy-vultr.sh \
 #     --host 203.0.113.10 \
 #     --user root \
-#     --key ~/.ssh/id_ed25519 \
+#     --password 'your-vps-password' \
 #     --openrouter-key "$OPENROUTER_API_KEY"
 #
 # Environment variables (optional alternatives to flags):
-#   SSH_HOST, SSH_USER, SSH_PORT, SSH_KEY, SSH_PASSWORD, OPENROUTER_API_KEY
+#   SSH_HOST, SSH_USER, SSH_PORT, SSH_PASSWORD, OPENROUTER_API_KEY
 #
 set -euo pipefail
 
@@ -19,12 +19,20 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DEPLOY_DIR="${REPO_ROOT}/deploy/vps"
 REMOTE_DIR="/opt/beelzebub-honeypot"
 IMAGE_NAME="beelzebub-honeypot:local"
-IMAGE_TAR="/tmp/beelzebub-honeypot-image.tar.gz"
+# Vultr shared CPU is amd64; local Mac builds are often arm64 — force the VPS arch.
+TARGET_PLATFORM="${TARGET_PLATFORM:-linux/amd64}"
+
+# Load local .env if present (OPENROUTER_API_KEY, etc.)
+if [[ -f "${REPO_ROOT}/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/.env"
+  set +a
+fi
 
 SSH_HOST="${SSH_HOST:-}"
 SSH_USER="${SSH_USER:-root}"
 SSH_PORT="${SSH_PORT:-22}"
-SSH_KEY="${SSH_KEY:-}"
 SSH_PASSWORD="${SSH_PASSWORD:-}"
 OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-}"
 HONEYPOT_PORT="${HONEYPOT_PORT:-2223}"
@@ -47,14 +55,11 @@ Deploy Beelzebub OpenRouter SSH honeypot to a Vultr/Debian VPS.
 
 Required:
   --host HOST              VPS IP or hostname
-  --openrouter-key KEY     OpenRouter API key (or set OPENROUTER_API_KEY)
-
-SSH authentication (pick one):
-  --key PATH               Path to SSH private key (recommended)
+  --user USER              SSH username (default: root)
   --password PASS          SSH password (requires sshpass)
+  --openrouter-key KEY     OpenRouter API key (or set OPENROUTER_API_KEY / .env)
 
 Optional:
-  --user USER              SSH user (default: root)
   --port PORT              SSH port (default: 22)
   --honeypot-port PORT     Honeypot SSH port (default: 2223)
   --remote-build           Build Docker image on the VPS instead of locally
@@ -64,21 +69,24 @@ Optional:
 
 Examples:
   export OPENROUTER_API_KEY="sk-or-v1-..."
-  ./scripts/deploy-vultr.sh --host 203.0.113.10 --key ~/.ssh/id_ed25519
+  ./scripts/deploy-vultr.sh \
+    --host 203.0.113.10 \
+    --user root \
+    --password 'your-vps-password'
 
   ./scripts/deploy-vultr.sh \
     --host 203.0.113.10 \
     --user root \
-    --key ~/.ssh/vultr \
+    --password "$SSH_PASSWORD" \
     --openrouter-key "$OPENROUTER_API_KEY" \
     --remote-build
 
 What this script does:
-  1. Validates local prerequisites (ssh, rsync, docker unless --remote-build)
+  1. Validates local prerequisites (ssh, sshpass, docker unless --remote-build)
   2. Installs Docker on Debian if missing
   3. Opens firewall port for the honeypot (ufw)
-  4. Uploads minimal honeypot config (ssh-2223-openrouter)
-  5. Builds/loads the Beelzebub container image
+  4. Uploads minimal honeypot config via tar-over-SSH (no rsync)
+  5. Streams the Beelzebub image over SSH (or builds remotely)
   6. Starts the honeypot with docker compose and restart policy
 
 After deploy, connect to the honeypot:
@@ -94,7 +102,6 @@ while [[ $# -gt 0 ]]; do
     --host) SSH_HOST="$2"; shift 2 ;;
     --user) SSH_USER="$2"; shift 2 ;;
     --port) SSH_PORT="$2"; shift 2 ;;
-    --key) SSH_KEY="$2"; shift 2 ;;
     --password) SSH_PASSWORD="$2"; shift 2 ;;
     --openrouter-key) OPENROUTER_API_KEY="$2"; shift 2 ;;
     --honeypot-port) HONEYPOT_PORT="$2"; shift 2 ;;
@@ -119,78 +126,96 @@ if [[ -z "${SSH_HOST}" ]]; then
   exit 1
 fi
 
+if [[ -z "${SSH_PASSWORD}" ]]; then
+  err "--password or SSH_PASSWORD is required"
+  usage
+  exit 1
+fi
+
 if [[ -z "${OPENROUTER_API_KEY}" ]]; then
-  err "--openrouter-key or OPENROUTER_API_KEY is required"
-  exit 1
-fi
-
-if [[ -z "${SSH_KEY}" && -z "${SSH_PASSWORD}" ]]; then
-  err "provide --key or --password for SSH access"
-  exit 1
-fi
-
-if [[ -n "${SSH_KEY}" && ! -f "${SSH_KEY}" ]]; then
-  err "SSH key not found: ${SSH_KEY}"
+  err "--openrouter-key, OPENROUTER_API_KEY, or a repo .env file is required"
   exit 1
 fi
 
 require_cmd ssh
-require_cmd rsync
+require_cmd sshpass
+require_cmd tar
 
 if [[ "${REMOTE_BUILD}" == false && "${SKIP_IMAGE_TRANSFER}" == false ]]; then
   require_cmd docker
 fi
 
-if [[ -n "${SSH_PASSWORD}" ]]; then
-  require_cmd sshpass
-fi
-
-SSH_BASE=(ssh -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
-RSYNC_SSH=(ssh -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new)
-
-if [[ -n "${SSH_KEY}" ]]; then
-  SSH_BASE+=(-i "${SSH_KEY}")
-  RSYNC_SSH+=(-i "${SSH_KEY}")
-fi
+# Keepalives prevent idle drops after long remote steps (Docker install).
+# Prefer password auth only — disable pubkey to avoid hanging on key prompts.
+SSH_OPTS=(
+  -p "${SSH_PORT}"
+  -o StrictHostKeyChecking=accept-new
+  -o ConnectTimeout=20
+  -o ServerAliveInterval=15
+  -o ServerAliveCountMax=6
+  -o PreferredAuthentications=password
+  -o PubkeyAuthentication=no
+  -o NumberOfPasswordPrompts=1
+)
 
 SSH_TARGET="${SSH_USER}@${SSH_HOST}"
+export SSHPASS="${SSH_PASSWORD}"
 
 run_ssh() {
-  if [[ -n "${SSH_PASSWORD}" ]]; then
-    sshpass -p "${SSH_PASSWORD}" "${SSH_BASE[@]}" "${SSH_TARGET}" "$@"
-  else
-    "${SSH_BASE[@]}" "${SSH_TARGET}" "$@"
-  fi
+  sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_TARGET}" "$@"
 }
 
-run_rsync() {
-  local src="$1"
-  local dest="$2"
-  shift 2
+# Retry a command a few times — useful right after Docker install / ufw enable.
+retry() {
+  local attempts="$1"
+  shift
+  local n=1
+  until "$@"; do
+    if (( n >= attempts )); then
+      return 1
+    fi
+    warn "retry ${n}/${attempts} failed, waiting 3s..."
+    sleep 3
+    n=$((n + 1))
+  done
+}
+
+# Upload a local directory tree via tar|ssh (tiny payloads; avoids flaky rsync+sshpass).
+upload_dir() {
+  local src_dir="$1"
+  local remote_parent="$2"
   if [[ "${DRY_RUN}" == true ]]; then
-    log "[dry-run] rsync ${src} -> ${SSH_TARGET}:${dest} $*"
+    log "[dry-run] tar-upload ${src_dir} -> ${SSH_TARGET}:${remote_parent}"
     return 0
   fi
-  if [[ -n "${SSH_PASSWORD}" ]]; then
-    sshpass -p "${SSH_PASSWORD}" rsync -az --delete -e "$(printf '%q ' "${RSYNC_SSH[@]}")" "$@" "${src}" "${SSH_TARGET}:${dest}"
-  else
-    rsync -az --delete -e "$(printf '%q ' "${RSYNC_SSH[@]}")" "$@" "${src}" "${SSH_TARGET}:${dest}"
+  # shellcheck disable=SC2029
+  tar -C "${src_dir}" -czf - . | run_ssh "mkdir -p '${remote_parent}' && tar -C '${remote_parent}' -xzf -"
+}
+
+# Upload a single local file via ssh stdin.
+upload_file() {
+  local src_file="$1"
+  local remote_file="$2"
+  if [[ "${DRY_RUN}" == true ]]; then
+    log "[dry-run] upload ${src_file} -> ${SSH_TARGET}:${remote_file}"
+    return 0
   fi
+  # shellcheck disable=SC2029
+  run_ssh "mkdir -p \"\$(dirname '${remote_file}')\" && cat > '${remote_file}'" < "${src_file}"
 }
 
 if [[ "${DRY_RUN}" == false ]]; then
   log "Testing SSH connection to ${SSH_TARGET}:${SSH_PORT}..."
-  run_ssh "echo connected"
+  retry 3 run_ssh "echo connected"
 fi
 
 if [[ "${REMOTE_BUILD}" == false && "${SKIP_IMAGE_TRANSFER}" == false ]]; then
-  log "Building Docker image locally (${IMAGE_NAME})..."
+  log "Building Docker image locally (${IMAGE_NAME}) for ${TARGET_PLATFORM}..."
   if [[ "${DRY_RUN}" == false ]]; then
-    docker build -t "${IMAGE_NAME}" "${REPO_ROOT}"
-    log "Saving image to ${IMAGE_TAR}..."
-    docker save "${IMAGE_NAME}" | gzip > "${IMAGE_TAR}"
+    # Avoid "exec format error" when building on Apple Silicon for an amd64 VPS.
+    docker build --platform "${TARGET_PLATFORM}" -t "${IMAGE_NAME}" "${REPO_ROOT}"
   else
-    log "[dry-run] docker build -t ${IMAGE_NAME} ${REPO_ROOT}"
+    log "[dry-run] docker build --platform ${TARGET_PLATFORM} -t ${IMAGE_NAME} ${REPO_ROOT}"
   fi
 fi
 
@@ -199,18 +224,16 @@ set -euo pipefail
 
 REMOTE_DIR="__REMOTE_DIR__"
 HONEYPOT_PORT="__HONEYPOT_PORT__"
-REMOTE_BUILD="__REMOTE_BUILD__"
-SKIP_IMAGE_TRANSFER="__SKIP_IMAGE_TRANSFER__"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "Installing Docker..."
   apt-get update -qq
-  apt-get install -y ca-certificates curl gnupg ufw rsync
+  apt-get install -y ca-certificates curl gnupg ufw
   curl -fsSL https://get.docker.com | sh
   systemctl enable --now docker
 else
   apt-get update -qq
-  apt-get install -y ufw rsync || true
+  apt-get install -y ufw || true
 fi
 
 if ! docker compose version >/dev/null 2>&1; then
@@ -225,73 +248,60 @@ if command -v ufw >/dev/null 2>&1; then
   ufw --force enable || true
 fi
 
-if [[ "${REMOTE_BUILD}" == "true" && "${SKIP_IMAGE_TRANSFER}" == "false" ]]; then
-  echo "Remote build requested; source must already be synced to ${REMOTE_DIR}/src"
-fi
-
 echo "Remote bootstrap complete."
 REMOTE_EOF
 )
 
 REMOTE_SETUP="${REMOTE_SETUP//__REMOTE_DIR__/${REMOTE_DIR}}"
 REMOTE_SETUP="${REMOTE_SETUP//__HONEYPOT_PORT__/${HONEYPOT_PORT}}"
-REMOTE_SETUP="${REMOTE_SETUP//__REMOTE_BUILD__/${REMOTE_BUILD}}"
-REMOTE_SETUP="${REMOTE_SETUP//__SKIP_IMAGE_TRANSFER__/${SKIP_IMAGE_TRANSFER}}"
 
 log "Bootstrapping remote host (Docker, firewall)..."
 if [[ "${DRY_RUN}" == true ]]; then
   log "[dry-run] remote bootstrap via SSH"
 else
   run_ssh "bash -s" <<< "${REMOTE_SETUP}"
+  # Give the host a moment after docker/ufw churn before the next SSH session.
+  sleep 2
+  retry 5 run_ssh "echo ready"
 fi
 
 log "Uploading honeypot configuration to ${REMOTE_DIR}..."
 if [[ "${DRY_RUN}" == false ]]; then
-  run_ssh "mkdir -p ${REMOTE_DIR}/configurations/services"
-  run_rsync "${DEPLOY_DIR}/configurations/" "${REMOTE_DIR}/configurations/"
-  run_rsync "${DEPLOY_DIR}/docker-compose.yml" "${REMOTE_DIR}/docker-compose.yml"
+  upload_dir "${DEPLOY_DIR}/configurations" "${REMOTE_DIR}/configurations"
+  upload_file "${DEPLOY_DIR}/docker-compose.yml" "${REMOTE_DIR}/docker-compose.yml"
 
   log "Writing remote .env with OPENROUTER_API_KEY..."
   ENV_FILE="$(mktemp)"
   chmod 600 "${ENV_FILE}"
   printf 'OPENROUTER_API_KEY=%s\n' "${OPENROUTER_API_KEY}" > "${ENV_FILE}"
-  if [[ -n "${SSH_PASSWORD}" ]]; then
-    sshpass -p "${SSH_PASSWORD}" rsync -az -e "$(printf '%q ' "${RSYNC_SSH[@]}")" "${ENV_FILE}" "${SSH_TARGET}:${REMOTE_DIR}/.env"
-  else
-    rsync -az -e "$(printf '%q ' "${RSYNC_SSH[@]}")" "${ENV_FILE}" "${SSH_TARGET}:${REMOTE_DIR}/.env"
-  fi
+  upload_file "${ENV_FILE}" "${REMOTE_DIR}/.env"
+  run_ssh "chmod 600 '${REMOTE_DIR}/.env'"
   rm -f "${ENV_FILE}"
 fi
 
 if [[ "${REMOTE_BUILD}" == true && "${SKIP_IMAGE_TRANSFER}" == false ]]; then
-  log "Syncing repository source for remote Docker build..."
+  log "Uploading source for remote Docker build..."
   if [[ "${DRY_RUN}" == false ]]; then
-    run_ssh "mkdir -p ${REMOTE_DIR}/src"
-    run_rsync "${REPO_ROOT}/" "${REMOTE_DIR}/src/" \
+    # Stream a filtered tarball — still no rsync.
+    # shellcheck disable=SC2029
+    tar -C "${REPO_ROOT}" \
       --exclude .git \
       --exclude logs \
       --exclude beelzebub \
-      --exclude deploy/vps/.env
+      --exclude '.env' \
+      --exclude 'deploy/vps/.env' \
+      -czf - . | run_ssh "rm -rf '${REMOTE_DIR}/src' && mkdir -p '${REMOTE_DIR}/src' && tar -C '${REMOTE_DIR}/src' -xzf -"
     run_ssh "docker build -t ${IMAGE_NAME} ${REMOTE_DIR}/src"
   else
-    log "[dry-run] rsync repo and docker build on remote"
+    log "[dry-run] tar-upload repo and docker build on remote"
   fi
 elif [[ "${SKIP_IMAGE_TRANSFER}" == false ]]; then
-  log "Uploading Docker image to VPS (this may take a minute)..."
+  log "Streaming Docker image to VPS over SSH (may take a minute)..."
   if [[ "${DRY_RUN}" == false ]]; then
-    SCP_BASE=(scp -P "${SSH_PORT}" -o StrictHostKeyChecking=accept-new)
-    if [[ -n "${SSH_KEY}" ]]; then
-      SCP_BASE+=(-i "${SSH_KEY}")
-    fi
-    if [[ -n "${SSH_PASSWORD}" ]]; then
-      sshpass -p "${SSH_PASSWORD}" "${SCP_BASE[@]}" "${IMAGE_TAR}" "${SSH_TARGET}:${IMAGE_TAR}"
-    else
-      "${SCP_BASE[@]}" "${IMAGE_TAR}" "${SSH_TARGET}:${IMAGE_TAR}"
-    fi
-    run_ssh "gunzip -c ${IMAGE_TAR} | docker load && rm -f ${IMAGE_TAR}"
-    rm -f "${IMAGE_TAR}"
+    # Stream gzip'd image directly into docker load — no temp file / scp / rsync.
+    docker save "${IMAGE_NAME}" | gzip | run_ssh "gunzip | docker load"
   else
-    log "[dry-run] scp ${IMAGE_TAR} and docker load on remote"
+    log "[dry-run] docker save | ssh docker load"
   fi
 fi
 
@@ -318,10 +328,10 @@ Honeypot SSH endpoint:
 Example weak passwords accepted by the honeypot:
   root, qwerty, 123456, postgres
 
-Useful remote commands:
-  ssh ${SSH_KEY:+-i ${SSH_KEY} }-p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose logs -f'
-  ssh ${SSH_KEY:+-i ${SSH_KEY} }-p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose restart'
-  ssh ${SSH_KEY:+-i ${SSH_KEY} }-p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose down'
+Useful remote commands (password auth):
+  sshpass -p '***' ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose logs -f'
+  sshpass -p '***' ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose restart'
+  sshpass -p '***' ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose down'
 
 Vultr firewall reminder:
   Also allow TCP ${HONEYPOT_PORT} in the Vultr control panel if cloud firewall is enabled.

@@ -20,11 +20,11 @@ The honeypot runs separately from your real SSH admin session on port 22.
 3. Choose a location near you
 4. **Image:** Debian 13 (Trixie) x64
 5. **Plan:** smallest available (512 MB–1 GB RAM is enough)
-6. **Authentication:** SSH Keys (recommended) — add your public key
+6. **Authentication:** Password (or SSH keys — this deploy script uses **user/password**)
 7. Enable **IPv4**
 8. Deploy
 
-Note the server IP when provisioning finishes.
+Note the server IP and root password when provisioning finishes.
 
 ### Vultr cloud firewall (if enabled)
 
@@ -41,12 +41,16 @@ In Vultr → **Network** → **Firewall**, allow:
 
 Requirements on your laptop/desktop:
 
-- `ssh`, `rsync`, `scp`
+- `ssh`, `sshpass`, `tar`
 - Docker (for local image build) **or** use `--remote-build` on a VPS with ≥1 GB RAM
 - OpenRouter API key from [openrouter.ai/keys](https://openrouter.ai/keys)
 
 ```bash
+# macOS
+brew install hudochenkov/sshpass/sshpass
+
 export OPENROUTER_API_KEY="sk-or-v1-your-key-here"
+# or put it in the repo .env (already gitignored)
 ```
 
 ---
@@ -61,7 +65,7 @@ chmod +x scripts/deploy-vultr.sh
 ./scripts/deploy-vultr.sh \
   --host YOUR_VPS_IP \
   --user root \
-  --key ~/.ssh/id_ed25519 \
+  --password 'your-vps-password' \
   --openrouter-key "$OPENROUTER_API_KEY"
 ```
 
@@ -72,7 +76,7 @@ chmod +x scripts/deploy-vultr.sh
   --host 203.0.113.10 \
   --user root \
   --port 22 \
-  --key ~/.ssh/vultr_debian \
+  --password "$SSH_PASSWORD" \
   --openrouter-key "$OPENROUTER_API_KEY" \
   --honeypot-port 2223
 ```
@@ -84,18 +88,21 @@ Environment variable equivalents:
 | `--host` | `SSH_HOST` |
 | `--user` | `SSH_USER` |
 | `--port` | `SSH_PORT` |
-| `--key` | `SSH_KEY` |
 | `--password` | `SSH_PASSWORD` |
 | `--openrouter-key` | `OPENROUTER_API_KEY` |
 
+### Apple Silicon / exec format error
+
+If the container logs `exec /main: exec format error`, the image was built for arm64 but the VPS is amd64. The deploy script builds with `--platform linux/amd64` by default. Rebuild and redeploy (do **not** use `--skip-image-transfer`).
+
 ### Build on the VPS instead of locally
 
-Useful if you don't have Docker locally, or you're on Apple Silicon targeting amd64:
+Useful if you don't have Docker locally, or prefer a native amd64 build on the VPS:
 
 ```bash
 ./scripts/deploy-vultr.sh \
   --host YOUR_VPS_IP \
-  --key ~/.ssh/id_ed25519 \
+  --password 'your-vps-password' \
   --openrouter-key "$OPENROUTER_API_KEY" \
   --remote-build
 ```
@@ -105,7 +112,7 @@ Useful if you don't have Docker locally, or you're on Apple Silicon targeting am
 ```bash
 ./scripts/deploy-vultr.sh \
   --host YOUR_VPS_IP \
-  --key ~/.ssh/id_ed25519 \
+  --password 'your-vps-password' \
   --openrouter-key "$OPENROUTER_API_KEY" \
   --skip-image-transfer
 ```
@@ -187,7 +194,7 @@ After pulling code changes locally:
 ```bash
 ./scripts/deploy-vultr.sh \
   --host YOUR_VPS_IP \
-  --key ~/.ssh/id_ed25519 \
+  --password 'your-vps-password' \
   --openrouter-key "$OPENROUTER_API_KEY"
 ```
 

@@ -1,8 +1,12 @@
-FROM golang:alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:alpine AS builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH
 
 ENV GO111MODULE=on \
     CGO_ENABLED=0 \
-    GOOS=linux
+    GOOS=${TARGETOS} \
+    GOARCH=${TARGETARCH}
 
 RUN apk add git
 
@@ -13,15 +17,15 @@ COPY . .
 RUN go mod download
 
 
-# Build
+# Build for the target platform (e.g. linux/amd64 on Vultr)
 RUN go build -o main .
 
 WORKDIR /dist
 
 RUN cp /build/main .
 
-# Use scratch image as finally tiny container 
-FROM scratch
+# Final image must match the VPS arch (linux/amd64 on Vultr)
+FROM --platform=$TARGETPLATFORM scratch
 
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=builder /dist/main /
