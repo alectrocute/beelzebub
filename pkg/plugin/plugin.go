@@ -83,6 +83,7 @@ type Config struct {
 	LLMProvider             string
 	LLMModel                string
 	OpenAISecretKey         string
+	OpenRouterSecretKey     string
 	Host                    string
 	Prompt                  string
 	InputValidationEnabled  bool

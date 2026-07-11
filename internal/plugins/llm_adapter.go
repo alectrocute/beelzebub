@@ -15,7 +15,7 @@ type llmPlugin struct{}
 func (l *llmPlugin) Metadata() plugin.Metadata {
 	return plugin.Metadata{
 		Name:        LLMPluginName,
-		Description: "LLM-powered response generator — emulates realistic system behaviour via OpenAI or Ollama",
+		Description: "LLM-powered response generator — emulates realistic system behaviour via OpenAI, OpenRouter, or Ollama",
 		Version:     "1.0.0",
 		Author:      "beelzebub",
 	}
@@ -32,12 +32,22 @@ func (l *llmPlugin) Execute(ctx context.Context, req plugin.CommandRequest) (str
 		return "", fmt.Errorf("llm plugin: unknown protocol %q", req.Protocol)
 	}
 
+	model := req.Config.LLMModel
+	if model == "" && llmProvider == OpenRouter {
+		model = defaultOpenRouterModel
+	}
+
+	apiKey := req.Config.OpenAISecretKey
+	if llmProvider == OpenRouter && req.Config.OpenRouterSecretKey != "" {
+		apiKey = req.Config.OpenRouterSecretKey
+	}
+
 	hp := &LLMHoneypot{
 		Histories:               MessagesFromPlugin(req.History),
-		OpenAIKey:               req.Config.OpenAISecretKey,
+		OpenAIKey:               apiKey,
 		Protocol:                proto,
 		Host:                    req.Config.Host,
-		Model:                   req.Config.LLMModel,
+		Model:                   model,
 		Provider:                llmProvider,
 		CustomPrompt:            req.Config.Prompt,
 		InputValidationEnabled:  req.Config.InputValidationEnabled,

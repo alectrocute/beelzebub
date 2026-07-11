@@ -20,20 +20,20 @@ func (v *LLMPluginValidator) Validate(config parser.BeelzebubServiceConfiguratio
 	var issues []parser.ValidationIssue
 
 	switch config.Plugin.LLMProvider {
-	case "ollama", "openai":
+	case "ollama", "openai", "openrouter":
 	case "":
 		issues = append(issues, parser.ValidationIssue{
 			Level:   parser.LevelError,
-			Message: "plugin LLMHoneypot requires llmProvider (valid: ollama, openai)",
+			Message: "plugin LLMHoneypot requires llmProvider (valid: ollama, openai, openrouter)",
 		})
 	default:
 		issues = append(issues, parser.ValidationIssue{
 			Level:   parser.LevelError,
-			Message: fmt.Sprintf("invalid llmProvider %q, valid: ollama, openai", config.Plugin.LLMProvider),
+			Message: fmt.Sprintf("invalid llmProvider %q, valid: ollama, openai, openrouter", config.Plugin.LLMProvider),
 		})
 	}
 
-	if config.Plugin.LLMModel == "" {
+	if config.Plugin.LLMModel == "" && config.Plugin.LLMProvider != "openrouter" {
 		issues = append(issues, parser.ValidationIssue{
 			Level:   parser.LevelError,
 			Message: "plugin LLMHoneypot requires llmModel",
@@ -44,6 +44,13 @@ func (v *LLMPluginValidator) Validate(config parser.BeelzebubServiceConfiguratio
 		issues = append(issues, parser.ValidationIssue{
 			Level:   parser.LevelWarning,
 			Message: "openAISecretKey is empty for openai provider, set OPEN_AI_SECRET_KEY env var at runtime or openAISecretKey in config",
+		})
+	}
+
+	if config.Plugin.LLMProvider == "openrouter" && config.Plugin.OpenRouterSecretKey == "" {
+		issues = append(issues, parser.ValidationIssue{
+			Level:   parser.LevelWarning,
+			Message: "openRouterSecretKey is empty for openrouter provider, set OPENROUTER_API_KEY env var at runtime or openRouterSecretKey in config",
 		})
 	}
 

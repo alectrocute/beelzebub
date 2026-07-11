@@ -69,6 +69,37 @@ func TestLLMPluginValidator_ValidOllamaProvider(t *testing.T) {
 	assert.Empty(t, issues)
 }
 
+func TestLLMPluginValidator_ValidOpenRouterProvider(t *testing.T) {
+	validator := &LLMPluginValidator{}
+
+	config := makeLLMService("openrouter", "", "")
+	config.Plugin.OpenRouterSecretKey = "sk-or-test-key"
+
+	issues := validator.Validate(config)
+	assert.Empty(t, issues)
+}
+
+func TestLLMPluginValidator_OpenRouterDefaultModel(t *testing.T) {
+	validator := &LLMPluginValidator{}
+
+	config := makeLLMService("openrouter", "", "")
+	config.Plugin.OpenRouterSecretKey = "sk-or-test-key"
+
+	issues := validator.Validate(config)
+	assert.Empty(t, issues)
+}
+
+func TestLLMPluginValidator_OpenRouterEmptySecretKey(t *testing.T) {
+	validator := &LLMPluginValidator{}
+
+	config := makeLLMService("openrouter", "", "")
+
+	issues := validator.Validate(config)
+	assert.Len(t, issues, 1)
+	assert.Equal(t, parser.LevelWarning, issues[0].Level)
+	assert.Contains(t, issues[0].Message, "openRouterSecretKey is empty")
+}
+
 func TestLLMPluginValidator_ValidOpenAIProvider(t *testing.T) {
 	validator := &LLMPluginValidator{}
 

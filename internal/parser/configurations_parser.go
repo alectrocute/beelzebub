@@ -56,6 +56,7 @@ type Prometheus struct {
 
 type Plugin struct {
 	OpenAISecretKey         string `yaml:"openAISecretKey"`
+	OpenRouterSecretKey     string `yaml:"openRouterSecretKey,omitempty" json:"openRouterSecretKey,omitempty"`
 	Host                    string `yaml:"host"`
 	LLMModel                string `yaml:"llmModel"`
 	LLMProvider             string `yaml:"llmProvider"`

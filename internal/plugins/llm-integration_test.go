@@ -186,6 +186,94 @@ func TestBuildExecuteModelFailValidation(t *testing.T) {
 	assert.Equal(t, "openAIKey is empty", err.Error())
 }
 
+func TestBuildExecuteModelOpenRouterSecretKeyFromEnv(t *testing.T) {
+	llmHoneypot := LLMHoneypot{
+		Histories: make([]Message, 0),
+		OpenAIKey: "",
+		Protocol:  tracer.SSH,
+		Provider:  OpenRouter,
+	}
+
+	os.Setenv("OPENROUTER_API_KEY", "sk-or-test-key")
+	defer os.Unsetenv("OPENROUTER_API_KEY")
+
+	openRouterTerminal := InitLLMHoneypot(llmHoneypot)
+
+	assert.Equal(t, "sk-or-test-key", openRouterTerminal.OpenAIKey)
+	assert.Equal(t, defaultOpenRouterModel, openRouterTerminal.Model)
+}
+
+func TestBuildExecuteModelOpenRouterWithResults(t *testing.T) {
+	client := resty.New()
+	httpmock.ActivateNonDefault(client.GetClient())
+	defer httpmock.DeactivateAndReset()
+
+	httpmock.RegisterResponder("POST", openRouterEndpoint,
+		func(req *http.Request) (*http.Response, error) {
+			resp, err := httpmock.NewJsonResponse(200, &Response{
+				Choices: []Choice{
+					{
+						Message: Message{
+							Role:    SYSTEM.String(),
+							Content: "openrouter-output.txt",
+						},
+					},
+				},
+			})
+			if err != nil {
+				return httpmock.NewStringResponse(500, ""), nil
+			}
+			return resp, nil
+		},
+	)
+
+	llmHoneypot := LLMHoneypot{
+		Histories: make([]Message, 0),
+		OpenAIKey: "sk-or-test-key",
+		Protocol:  tracer.SSH,
+		Model:     defaultOpenRouterModel,
+		Provider:  OpenRouter,
+	}
+
+	openRouterTerminal := InitLLMHoneypot(llmHoneypot)
+	openRouterTerminal.client = client
+
+	str, err := openRouterTerminal.ExecuteModel("ls", "127.0.0.1")
+
+	assert.Nil(t, err)
+	assert.Equal(t, "openrouter-output.txt", str)
+}
+
+func TestBuildExecuteModelOpenRouterEmptyKey(t *testing.T) {
+	llmHoneypot := LLMHoneypot{
+		Histories: make([]Message, 0),
+		OpenAIKey: "",
+		Protocol:  tracer.SSH,
+		Model:     defaultOpenRouterModel,
+		Provider:  OpenRouter,
+	}
+
+	openRouterTerminal := InitLLMHoneypot(llmHoneypot)
+
+	_, err := openRouterTerminal.ExecuteModel("test", "127.0.0.1")
+
+	assert.Equal(t, "openRouterKey is empty", err.Error())
+}
+
+func TestBuildHoneypotOpenRouterDefaultModel(t *testing.T) {
+	llmHoneypot := BuildHoneypot(
+		[]Message{},
+		tracer.SSH,
+		OpenRouter,
+		parser.BeelzebubServiceConfiguration{
+			Plugin: parser.Plugin{},
+		},
+	)
+
+	assert.Equal(t, OpenRouter, llmHoneypot.Provider)
+	assert.Equal(t, defaultOpenRouterModel, llmHoneypot.Model)
+}
+
 func TestBuildExecuteModelOpenAISecretKeyFromEnv(t *testing.T) {
 
 	llmHoneypot := LLMHoneypot{
@@ -492,6 +580,10 @@ func TestFromString(t *testing.T) {
 	model, err = FromStringToLLMProvider("ollama")
 	assert.Nil(t, err)
 	assert.Equal(t, Ollama, model)
+
+	model, err = FromStringToLLMProvider("openrouter")
+	assert.Nil(t, err)
+	assert.Equal(t, OpenRouter, model)
 
 	model, err = FromStringToLLMProvider("beelzebub-model")
 	assert.Errorf(t, err, "provider beelzebub-model not found")

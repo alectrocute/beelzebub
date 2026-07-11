@@ -7,6 +7,7 @@ services:
       - "22:22"
       - "23:23"
       - "2222:2222"
+      - "2223:2223"
       - "8080:8080"
       - "8081:8081"
       - "80:80"
@@ -15,5 +16,6 @@ services:
     environment:
       RABBITMQ_URI: ${RABBITMQ_URI}
       OPEN_AI_SECRET_KEY: ${OPEN_AI_SECRET_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
     volumes:
       - "./configurations:/configurations"

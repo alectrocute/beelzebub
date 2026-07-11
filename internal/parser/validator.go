@@ -234,6 +234,13 @@ func validatePluginConfig(svc BeelzebubServiceConfiguration) []ValidationIssue {
 			Message: "openAISecretKey is set inline in config — prefer using the OPEN_AI_SECRET_KEY environment variable to avoid exposing secrets in version control",
 		})
 	}
+
+	if svc.Plugin.OpenRouterSecretKey != "" {
+		issues = append(issues, ValidationIssue{
+			Level:   LevelWarning,
+			Message: "openRouterSecretKey is set inline in config — prefer using the OPENROUTER_API_KEY environment variable to avoid exposing secrets in version control",
+		})
+	}
 	return issues
 }
 
