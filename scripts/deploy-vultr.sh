@@ -2,15 +2,17 @@
 #
 # Deploy the Beelzebub OpenRouter SSH honeypot to a remote VPS (Debian 13 / Vultr).
 #
-# Usage:
-#   ./scripts/deploy-vultr.sh \
-#     --host 203.0.113.10 \
-#     --user root \
-#     --password 'your-vps-password' \
-#     --openrouter-key "$OPENROUTER_API_KEY"
+# Usage (credentials from repo .env by default):
+#   # .env contains: VPS_IP=...  VPS_PASS='...'  OPENROUTER_API_KEY=...
+#   ./scripts/deploy-vultr.sh
 #
-# Environment variables (optional alternatives to flags):
-#   SSH_HOST, SSH_USER, SSH_PORT, SSH_PASSWORD, OPENROUTER_API_KEY
+# Or override via flags / env:
+#   ./scripts/deploy-vultr.sh --host 203.0.113.10 --password '...'
+#
+# Environment variables:
+#   VPS_IP, VPS_PASS          preferred (also loaded from .env)
+#   SSH_HOST, SSH_PASSWORD    aliases / overrides for the above
+#   SSH_USER, SSH_PORT, OPENROUTER_API_KEY
 #
 set -euo pipefail
 
@@ -22,7 +24,7 @@ IMAGE_NAME="beelzebub-honeypot:local"
 # Vultr shared CPU is amd64; local Mac builds are often arm64 — force the VPS arch.
 TARGET_PLATFORM="${TARGET_PLATFORM:-linux/amd64}"
 
-# Load local .env if present (OPENROUTER_API_KEY, etc.)
+# Load local .env if present (OPENROUTER_API_KEY, VPS_IP, VPS_PASS, etc.)
 if [[ -f "${REPO_ROOT}/.env" ]]; then
   set -a
   # shellcheck disable=SC1091
@@ -30,10 +32,11 @@ if [[ -f "${REPO_ROOT}/.env" ]]; then
   set +a
 fi
 
-SSH_HOST="${SSH_HOST:-}"
+# Prefer VPS_IP / VPS_PASS from .env; allow SSH_* overrides.
+SSH_HOST="${SSH_HOST:-${VPS_IP:-}}"
 SSH_USER="${SSH_USER:-root}"
 SSH_PORT="${SSH_PORT:-22}"
-SSH_PASSWORD="${SSH_PASSWORD:-}"
+SSH_PASSWORD="${SSH_PASSWORD:-${VPS_PASS:-}}"
 OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-}"
 HONEYPOT_PORT="${HONEYPOT_PORT:-2223}"
 REMOTE_BUILD=false
@@ -53,13 +56,13 @@ usage() {
   cat <<'EOF'
 Deploy Beelzebub OpenRouter SSH honeypot to a Vultr/Debian VPS.
 
-Required:
-  --host HOST              VPS IP or hostname
-  --user USER              SSH username (default: root)
-  --password PASS          SSH password (requires sshpass)
-  --openrouter-key KEY     OpenRouter API key (or set OPENROUTER_API_KEY / .env)
+Required (from .env or flags):
+  VPS_IP / --host          VPS IP or hostname
+  VPS_PASS / --password    SSH password (requires sshpass)
+  OPENROUTER_API_KEY       OpenRouter API key (or --openrouter-key)
 
 Optional:
+  --user USER              SSH username (default: root)
   --port PORT              SSH port (default: 22)
   --honeypot-port PORT     Honeypot SSH port (default: 2223)
   --remote-build           Build Docker image on the VPS instead of locally
@@ -68,17 +71,14 @@ Optional:
   -h, --help               Show this help
 
 Examples:
-  export OPENROUTER_API_KEY="sk-or-v1-..."
-  ./scripts/deploy-vultr.sh \
-    --host 203.0.113.10 \
-    --user root \
-    --password 'your-vps-password'
+  # Put VPS_IP, VPS_PASS, OPENROUTER_API_KEY in .env, then:
+  ./scripts/deploy-vultr.sh
+
+  ./scripts/deploy-vultr.sh --skip-image-transfer
 
   ./scripts/deploy-vultr.sh \
     --host 203.0.113.10 \
-    --user root \
-    --password "$SSH_PASSWORD" \
-    --openrouter-key "$OPENROUTER_API_KEY" \
+    --password 'your-vps-password' \
     --remote-build
 
 What this script does:
@@ -121,19 +121,19 @@ require_cmd() {
 }
 
 if [[ -z "${SSH_HOST}" ]]; then
-  err "--host is required"
+  err "VPS_IP / --host is required (set in .env or pass --host)"
   usage
   exit 1
 fi
 
 if [[ -z "${SSH_PASSWORD}" ]]; then
-  err "--password or SSH_PASSWORD is required"
+  err "VPS_PASS / --password is required (set in .env or pass --password)"
   usage
   exit 1
 fi
 
 if [[ -z "${OPENROUTER_API_KEY}" ]]; then
-  err "--openrouter-key, OPENROUTER_API_KEY, or a repo .env file is required"
+  err "OPENROUTER_API_KEY is required (set in .env or pass --openrouter-key)"
   exit 1
 fi
 
@@ -181,6 +181,7 @@ retry() {
 }
 
 # Upload a local directory tree via tar|ssh (tiny payloads; avoids flaky rsync+sshpass).
+# COPYFILE_DISABLE=1 stops macOS from packing AppleDouble junk (._*.yaml) that breaks YAML parsing.
 upload_dir() {
   local src_dir="$1"
   local remote_parent="$2"
@@ -189,7 +190,11 @@ upload_dir() {
     return 0
   fi
   # shellcheck disable=SC2029
-  tar -C "${src_dir}" -czf - . | run_ssh "mkdir -p '${remote_parent}' && tar -C '${remote_parent}' -xzf -"
+  COPYFILE_DISABLE=1 tar -C "${src_dir}" \
+    --exclude '._*' \
+    --exclude '.DS_Store' \
+    --exclude '.AppleDouble' \
+    -czf - . | run_ssh "mkdir -p '${remote_parent}' && tar -C '${remote_parent}' -xzf - && find '${remote_parent}' -name '._*' -delete && find '${remote_parent}' -name '.DS_Store' -delete"
 }
 
 # Upload a single local file via ssh stdin.
@@ -284,12 +289,14 @@ if [[ "${REMOTE_BUILD}" == true && "${SKIP_IMAGE_TRANSFER}" == false ]]; then
   if [[ "${DRY_RUN}" == false ]]; then
     # Stream a filtered tarball — still no rsync.
     # shellcheck disable=SC2029
-    tar -C "${REPO_ROOT}" \
+    COPYFILE_DISABLE=1 tar -C "${REPO_ROOT}" \
       --exclude .git \
       --exclude logs \
       --exclude beelzebub \
       --exclude '.env' \
       --exclude 'deploy/vps/.env' \
+      --exclude '._*' \
+      --exclude '.DS_Store' \
       -czf - . | run_ssh "rm -rf '${REMOTE_DIR}/src' && mkdir -p '${REMOTE_DIR}/src' && tar -C '${REMOTE_DIR}/src' -xzf -"
     run_ssh "docker build -t ${IMAGE_NAME} ${REMOTE_DIR}/src"
   else

@@ -9,9 +9,8 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
     volumes:
       - ./configurations:/configurations:ro
+    # Dockerfile ENTRYPOINT is already ["/main", "run"] — only pass flags here.
     command:
-      - /main
-      - run
       - -c
       - /configurations/beelzebub.yaml
       - -s

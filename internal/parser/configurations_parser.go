@@ -430,8 +430,13 @@ func gelAllFilesNameByDirName(dirName string) ([]string, error) {
 
 	var filesName []string
 	for _, file := range files {
-		if !file.IsDir() && strings.HasSuffix(file.Name(), ".yaml") {
-			filesName = append(filesName, file.Name())
+		name := file.Name()
+		// Skip macOS AppleDouble / Finder junk that ends in .yaml (e.g. ._service.yaml)
+		if strings.HasPrefix(name, "._") || name == ".DS_Store" {
+			continue
+		}
+		if !file.IsDir() && strings.HasSuffix(name, ".yaml") {
+			filesName = append(filesName, name)
 		}
 	}
 	return filesName, nil

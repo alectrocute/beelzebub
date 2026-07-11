@@ -49,35 +49,31 @@ Requirements on your laptop/desktop:
 # macOS
 brew install hudochenkov/sshpass/sshpass
 
-export OPENROUTER_API_KEY="sk-or-v1-your-key-here"
-# or put it in the repo .env (already gitignored)
+# Put credentials in repo .env (gitignored):
+#   OPENROUTER_API_KEY=sk-or-v1-...
+#   VPS_IP=203.0.113.10
+#   VPS_PASS='your-password'   # quote if it contains $ or other special chars
 ```
 
 ---
 
 ## 3. One-command deploy
 
-From the beelzebub repo root:
+From the beelzebub repo root (reads `VPS_IP` / `VPS_PASS` / `OPENROUTER_API_KEY` from `.env`):
 
 ```bash
 chmod +x scripts/deploy-vultr.sh
-
-./scripts/deploy-vultr.sh \
-  --host YOUR_VPS_IP \
-  --user root \
-  --password 'your-vps-password' \
-  --openrouter-key "$OPENROUTER_API_KEY"
+./scripts/deploy-vultr.sh
 ```
 
-### All options
+### Override via flags
 
 ```bash
 ./scripts/deploy-vultr.sh \
   --host 203.0.113.10 \
   --user root \
   --port 22 \
-  --password "$SSH_PASSWORD" \
-  --openrouter-key "$OPENROUTER_API_KEY" \
+  --password "$VPS_PASS" \
   --honeypot-port 2223
 ```
 
@@ -85,10 +81,10 @@ Environment variable equivalents:
 
 | Flag | Env var |
 |------|---------|
-| `--host` | `SSH_HOST` |
+| `--host` | `VPS_IP` (or `SSH_HOST`) |
 | `--user` | `SSH_USER` |
 | `--port` | `SSH_PORT` |
-| `--password` | `SSH_PASSWORD` |
+| `--password` | `VPS_PASS` (or `SSH_PASSWORD`) |
 | `--openrouter-key` | `OPENROUTER_API_KEY` |
 
 ### Apple Silicon / exec format error
