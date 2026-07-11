@@ -672,12 +672,16 @@ func TestRemoveQuotes(t *testing.T) {
 	onlyQuotes := "```\n```"
 	complexText := "```plaintext\ntop - 10:30:48 up 1 day,  4:30,  2 users,  load average: 0.15, 0.10, 0.08\nTasks: 198 total,   1 running, 197 sleeping,   0 stopped,   0 zombie\n```"
 	complexText2 := "```\ntop - 15:06:59 up 10 days,  3:17,  1 user,  load average: 0.10, 0.09, 0.08\nTasks: 285 total\n```"
+	paddedFreeModel := "```\n\nhi\n\n```"
+	paddedNoFence := "\n\nhi\n\n"
 
 	assert.Equal(t, "", removeQuotes(plaintext))
 	assert.Equal(t, "", removeQuotes(bash))
 	assert.Equal(t, "", removeQuotes(onlyQuotes))
-	assert.Equal(t, "top - 10:30:48 up 1 day,  4:30,  2 users,  load average: 0.15, 0.10, 0.08\nTasks: 198 total,   1 running, 197 sleeping,   0 stopped,   0 zombie\n", removeQuotes(complexText))
-	assert.Equal(t, "top - 15:06:59 up 10 days,  3:17,  1 user,  load average: 0.10, 0.09, 0.08\nTasks: 285 total\n", removeQuotes(complexText2))
+	assert.Equal(t, "top - 10:30:48 up 1 day,  4:30,  2 users,  load average: 0.15, 0.10, 0.08\nTasks: 198 total,   1 running, 197 sleeping,   0 stopped,   0 zombie", removeQuotes(complexText))
+	assert.Equal(t, "top - 15:06:59 up 10 days,  3:17,  1 user,  load average: 0.10, 0.09, 0.08\nTasks: 285 total", removeQuotes(complexText2))
+	assert.Equal(t, "hi", removeQuotes(paddedFreeModel))
+	assert.Equal(t, "hi", removeQuotes(paddedNoFence))
 }
 
 func TestIsInputValidFailValidation(t *testing.T) {

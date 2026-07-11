@@ -1,14 +1,28 @@
 services:
   beelzebub:
     image: beelzebub-honeypot:local
-    container_name: beelzebub-openrouter
+    container_name: beelzebub-honeypot
     restart: unless-stopped
     ports:
-      - "2223:2223"
+      - "23:23"       # TELNET
+      - "80:80"       # HTTP Wordpress + LLM
+      - "389:389"     # LDAP
+      - "1433:1433"   # MSSQL
+      - "1883:1883"   # MQTT
+      - "2222:2222"   # SSH static
+      - "2223:2223"   # SSH OpenRouter LLM
+      - "3306:3306"   # MySQL
+      - "5432:5432"   # PostgreSQL LLM
+      - "6379:6379"   # Redis
+      - "8080:8080"   # HTTP Apache 401
+      - "11211:11211" # Memcached
+    expose:
+      - "2112"        # Prometheus (internal only)
     environment:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
     volumes:
       - ./configurations:/configurations:ro
+      - beelzebub-logs:/logs
     # Dockerfile ENTRYPOINT is already ["/main", "run"] — only pass flags here.
     command:
       - -c
@@ -16,4 +30,19 @@ services:
       - -s
       - /configurations/services/
       - -m
-      - "128"
+      - "256"
+
+  dashboard:
+    image: nginx:alpine
+    container_name: beelzebub-dashboard
+    restart: unless-stopped
+    ports:
+      - "${DASHBOARD_PORT:-47821}:80"
+    volumes:
+      - ./dashboard/index.html:/usr/share/nginx/html/index.html:ro
+      - ./dashboard/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - beelzebub
+
+volumes:
+  beelzebub-logs:

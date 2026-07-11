@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Deploy the Beelzebub OpenRouter SSH honeypot to a remote VPS (Debian 13 / Vultr).
+# Deploy the multi-protocol Beelzebub honeypot + dashboard to a remote VPS (Debian 13 / Vultr).
 #
 # Usage (credentials from repo .env by default):
 #   # .env contains: VPS_IP=...  VPS_PASS='...'  OPENROUTER_API_KEY=...
@@ -12,7 +12,7 @@
 # Environment variables:
 #   VPS_IP, VPS_PASS          preferred (also loaded from .env)
 #   SSH_HOST, SSH_PASSWORD    aliases / overrides for the above
-#   SSH_USER, SSH_PORT, OPENROUTER_API_KEY
+#   SSH_USER, SSH_PORT, OPENROUTER_API_KEY, DASHBOARD_PORT
 #
 set -euo pipefail
 
@@ -39,6 +39,9 @@ SSH_PORT="${SSH_PORT:-22}"
 SSH_PASSWORD="${SSH_PASSWORD:-${VPS_PASS:-}}"
 OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-}"
 HONEYPOT_PORT="${HONEYPOT_PORT:-2223}"
+DASHBOARD_PORT="${DASHBOARD_PORT:-47821}"
+# Decoy ports published by deploy/vps/docker-compose.yml (admin SSH 22 is separate).
+DECOY_PORTS=(23 80 389 1433 1883 2222 2223 3306 5432 6379 8080 11211)
 REMOTE_BUILD=false
 DRY_RUN=false
 SKIP_IMAGE_TRANSFER=false
@@ -54,7 +57,7 @@ err() { printf '%b\n' "${RED}error:${NC} $*" >&2; }
 
 usage() {
   cat <<'EOF'
-Deploy Beelzebub OpenRouter SSH honeypot to a Vultr/Debian VPS.
+Deploy multi-protocol Beelzebub honeypot + monitoring dashboard to a Vultr/Debian VPS.
 
 Required (from .env or flags):
   VPS_IP / --host          VPS IP or hostname
@@ -63,8 +66,8 @@ Required (from .env or flags):
 
 Optional:
   --user USER              SSH username (default: root)
-  --port PORT              SSH port (default: 22)
-  --honeypot-port PORT     Honeypot SSH port (default: 2223)
+  --port PORT              Admin SSH port (default: 22)
+  --honeypot-port PORT     LLM SSH honeypot port (default: 2223)
   --remote-build           Build Docker image on the VPS instead of locally
   --skip-image-transfer    Reuse existing image on VPS (redeploy configs only)
   --dry-run                Print actions without executing remote changes
@@ -76,24 +79,18 @@ Examples:
 
   ./scripts/deploy-vultr.sh --skip-image-transfer
 
-  ./scripts/deploy-vultr.sh \
-    --host 203.0.113.10 \
-    --password 'your-vps-password' \
-    --remote-build
-
 What this script does:
-  1. Validates local prerequisites (ssh, sshpass, docker unless --remote-build)
-  2. Installs Docker on Debian if missing
-  3. Opens firewall port for the honeypot (ufw)
-  4. Uploads minimal honeypot config via tar-over-SSH (no rsync)
-  5. Streams the Beelzebub image over SSH (or builds remotely)
-  6. Starts the honeypot with docker compose and restart policy
+  1. Installs Docker on Debian if missing
+  2. Opens UFW for decoy ports + dashboard (keeps admin SSH on 22)
+  3. Uploads multi-service configs + dashboard
+  4. Streams/builds the Beelzebub image
+  5. Starts beelzebub + nginx dashboard via docker compose
 
-After deploy, connect to the honeypot:
-  ssh -p 2223 root@YOUR_VPS_IP
-  (use any password matching the config regex, e.g. root, 123456)
+After deploy:
+  Dashboard:  http://YOUR_VPS_IP:47821
+  LLM SSH:    ssh -p 2223 root@YOUR_VPS_IP
 
-See scripts/DEPLOY-VULTR.md for the full Vultr + Debian 13 setup guide.
+See scripts/DEPLOY-VULTR.md for the full guide.
 EOF
 }
 
@@ -228,7 +225,8 @@ REMOTE_SETUP=$(cat <<'REMOTE_EOF'
 set -euo pipefail
 
 REMOTE_DIR="__REMOTE_DIR__"
-HONEYPOT_PORT="__HONEYPOT_PORT__"
+DASHBOARD_PORT="__DASHBOARD_PORT__"
+DECOY_PORTS_STR="__DECOY_PORTS__"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "Installing Docker..."
@@ -245,11 +243,14 @@ if ! docker compose version >/dev/null 2>&1; then
   apt-get install -y docker-compose-plugin || true
 fi
 
-mkdir -p "${REMOTE_DIR}/configurations/services"
+mkdir -p "${REMOTE_DIR}/configurations/services" "${REMOTE_DIR}/dashboard"
 
 if command -v ufw >/dev/null 2>&1; then
   ufw allow OpenSSH || true
-  ufw allow "${HONEYPOT_PORT}/tcp" || true
+  for p in ${DECOY_PORTS_STR}; do
+    ufw allow "${p}/tcp" || true
+  done
+  ufw allow "${DASHBOARD_PORT}/tcp" || true
   ufw --force enable || true
 fi
 
@@ -257,8 +258,10 @@ echo "Remote bootstrap complete."
 REMOTE_EOF
 )
 
+DECOY_PORTS_STR="${DECOY_PORTS[*]}"
 REMOTE_SETUP="${REMOTE_SETUP//__REMOTE_DIR__/${REMOTE_DIR}}"
-REMOTE_SETUP="${REMOTE_SETUP//__HONEYPOT_PORT__/${HONEYPOT_PORT}}"
+REMOTE_SETUP="${REMOTE_SETUP//__DASHBOARD_PORT__/${DASHBOARD_PORT}}"
+REMOTE_SETUP="${REMOTE_SETUP//__DECOY_PORTS__/${DECOY_PORTS_STR}}"
 
 log "Bootstrapping remote host (Docker, firewall)..."
 if [[ "${DRY_RUN}" == true ]]; then
@@ -273,12 +276,16 @@ fi
 log "Uploading honeypot configuration to ${REMOTE_DIR}..."
 if [[ "${DRY_RUN}" == false ]]; then
   upload_dir "${DEPLOY_DIR}/configurations" "${REMOTE_DIR}/configurations"
+  upload_dir "${DEPLOY_DIR}/dashboard" "${REMOTE_DIR}/dashboard"
   upload_file "${DEPLOY_DIR}/docker-compose.yml" "${REMOTE_DIR}/docker-compose.yml"
 
-  log "Writing remote .env with OPENROUTER_API_KEY..."
+  log "Writing remote .env..."
   ENV_FILE="$(mktemp)"
   chmod 600 "${ENV_FILE}"
-  printf 'OPENROUTER_API_KEY=%s\n' "${OPENROUTER_API_KEY}" > "${ENV_FILE}"
+  {
+    printf 'OPENROUTER_API_KEY=%s\n' "${OPENROUTER_API_KEY}"
+    printf 'DASHBOARD_PORT=%s\n' "${DASHBOARD_PORT}"
+  } > "${ENV_FILE}"
   upload_file "${ENV_FILE}" "${REMOTE_DIR}/.env"
   run_ssh "chmod 600 '${REMOTE_DIR}/.env'"
   rm -f "${ENV_FILE}"
@@ -312,7 +319,7 @@ elif [[ "${SKIP_IMAGE_TRANSFER}" == false ]]; then
   fi
 fi
 
-log "Starting honeypot container..."
+log "Starting honeypot stack..."
 START_CMD="cd ${REMOTE_DIR} && docker compose --env-file .env down || true && docker compose --env-file .env up -d"
 if [[ "${DRY_RUN}" == true ]]; then
   log "[dry-run] ${START_CMD}"
@@ -322,25 +329,43 @@ fi
 
 log "Checking container status..."
 if [[ "${DRY_RUN}" == false ]]; then
-  run_ssh "cd ${REMOTE_DIR} && docker compose ps && docker compose logs --tail=20"
+  run_ssh "cd ${REMOTE_DIR} && docker compose ps && docker compose logs --tail=30"
 fi
 
 cat <<EOF
 
 ${GREEN}Deploy complete.${NC}
 
-Honeypot SSH endpoint:
+Monitoring dashboard:
+  http://${SSH_HOST}:${DASHBOARD_PORT}
+
+LLM SSH honeypot:
   ssh -p ${HONEYPOT_PORT} root@${SSH_HOST}
+  (weak passwords: root, qwerty, 123456, postgres)
 
-Example weak passwords accepted by the honeypot:
-  root, qwerty, 123456, postgres
+Decoy ports open:
+  23/tcp    TELNET
+  80/tcp    HTTP Wordpress + LLM
+  389/tcp   LDAP
+  1433/tcp  MSSQL
+  1883/tcp  MQTT
+  2222/tcp  SSH static
+  2223/tcp  SSH OpenRouter LLM
+  3306/tcp  MySQL
+  5432/tcp  PostgreSQL + LLM
+  6379/tcp  Redis
+  8080/tcp  HTTP Apache 401
+  11211/tcp Memcached
+  ${DASHBOARD_PORT}/tcp  Dashboard
 
-Useful remote commands (password auth):
-  sshpass -p '***' ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose logs -f'
-  sshpass -p '***' ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose restart'
-  sshpass -p '***' ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose down'
+Admin SSH remains on port ${SSH_PORT} (not a honeypot).
+
+Useful remote commands:
+  sshpass -e ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose logs -f'
+  sshpass -e ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose restart'
+  sshpass -e ssh -p ${SSH_PORT} ${SSH_TARGET} 'cd ${REMOTE_DIR} && docker compose down'
 
 Vultr firewall reminder:
-  Also allow TCP ${HONEYPOT_PORT} in the Vultr control panel if cloud firewall is enabled.
+  Allow the decoy ports above (and ${DASHBOARD_PORT}) in the Vultr control panel if cloud firewall is enabled.
 
 EOF

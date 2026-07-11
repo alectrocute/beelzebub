@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Beelzebub Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Syne:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #1a1814;
+      --bg-elevated: #242019;
+      --ink: #f2e8d5;
+      --muted: #9a8f7a;
+      --amber: #e8a54b;
+      --amber-dim: #b87a2e;
+      --line: #3a342a;
+      --ok: #7cb87a;
+      --warn: #d4a017;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse 80% 50% at 10% -10%, rgba(232, 165, 75, 0.12), transparent 50%),
+        radial-gradient(ellipse 60% 40% at 100% 100%, rgba(60, 50, 30, 0.5), transparent 45%),
+        var(--bg);
+      padding: 2rem clamp(1rem, 4vw, 3rem) 3rem;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 2.5rem;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 1.25rem;
+    }
+
+    h1 {
+      font-family: Syne, system-ui, sans-serif;
+      font-size: clamp(1.75rem, 4vw, 2.5rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--amber);
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 0.8rem;
+      text-align: right;
+    }
+
+    .meta .status {
+      color: var(--ok);
+    }
+
+    .meta .status.err {
+      color: #d66;
+    }
+
+    .hero-stat {
+      margin-bottom: 2.5rem;
+    }
+
+    .hero-stat .label {
+      color: var(--muted);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      margin-bottom: 0.5rem;
+    }
+
+    .hero-stat .value {
+      font-family: Syne, system-ui, sans-serif;
+      font-size: clamp(3rem, 10vw, 5.5rem);
+      font-weight: 700;
+      line-height: 1;
+      color: var(--ink);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 1px;
+      background: var(--line);
+      border: 1px solid var(--line);
+      margin-bottom: 2.5rem;
+    }
+
+    .metric {
+      background: var(--bg-elevated);
+      padding: 1.25rem 1rem;
+    }
+
+    .metric .label {
+      color: var(--muted);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 0.6rem;
+    }
+
+    .metric .value {
+      font-size: 1.75rem;
+      font-weight: 600;
+      color: var(--amber);
+    }
+
+    section h2 {
+      font-family: Syne, system-ui, sans-serif;
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 1rem;
+    }
+
+    .services {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .svc {
+      border: 1px solid var(--line);
+      padding: 0.85rem 1rem;
+      background: transparent;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .svc:hover {
+      border-color: var(--amber-dim);
+      background: rgba(232, 165, 75, 0.04);
+    }
+
+    .svc .port {
+      color: var(--amber);
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .svc .name {
+      color: var(--ink);
+      font-size: 0.8rem;
+      margin-top: 0.25rem;
+    }
+
+    .svc .proto {
+      color: var(--muted);
+      font-size: 0.7rem;
+      margin-top: 0.35rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    footer {
+      margin-top: 3rem;
+      color: var(--muted);
+      font-size: 0.7rem;
+      border-top: 1px solid var(--line);
+      padding-top: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Beelzebub</h1>
+    <div class="meta">
+      <div id="status" class="status">connecting…</div>
+      <div id="updated">—</div>
+    </div>
+  </header>
+
+  <div class="hero-stat">
+    <div class="label">Total events</div>
+    <div class="value" id="total">0</div>
+  </div>
+
+  <div class="grid" aria-label="Protocol event counters">
+    <div class="metric"><div class="label">SSH</div><div class="value" id="ssh">0</div></div>
+    <div class="metric"><div class="label">HTTP</div><div class="value" id="http">0</div></div>
+    <div class="metric"><div class="label">TCP</div><div class="value" id="tcp">0</div></div>
+    <div class="metric"><div class="label">TELNET</div><div class="value" id="telnet">0</div></div>
+    <div class="metric"><div class="label">MCP</div><div class="value" id="mcp">0</div></div>
+  </div>
+
+  <section>
+    <h2>Exposed decoys</h2>
+    <div class="services" id="services"></div>
+  </section>
+
+  <footer>
+    Metrics refresh every 5s · Prometheus via /api/metrics · Admin SSH remains on port 22
+  </footer>
+
+  <script>
+    const SERVICES = [
+      { port: 2223, name: "SSH OpenRouter LLM", proto: "ssh" },
+      { port: 2222, name: "SSH static decoy", proto: "ssh" },
+      { port: 80, name: "HTTP Wordpress + LLM", proto: "http" },
+      { port: 8080, name: "HTTP Apache 401", proto: "http" },
+      { port: 23, name: "TELNET", proto: "telnet" },
+      { port: 3306, name: "MySQL 8.0.29", proto: "tcp" },
+      { port: 5432, name: "PostgreSQL + LLM", proto: "tcp" },
+      { port: 6379, name: "Redis 7.0.12", proto: "tcp" },
+      { port: 1433, name: "MSSQL 2019", proto: "tcp" },
+      { port: 1883, name: "MQTT broker", proto: "tcp" },
+      { port: 11211, name: "Memcached", proto: "tcp" },
+      { port: 389, name: "LDAP / AD DC", proto: "tcp" },
+    ];
+
+    const METRIC_MAP = {
+      total: "beelzebub_events_total",
+      ssh: "beelzebub_ssh_events_total",
+      http: "beelzebub_http_events_total",
+      tcp: "beelzebub_tcp_events_total",
+      telnet: "beelzebub_telnet_events_total",
+      mcp: "beelzebub_mcp_events_total",
+    };
+
+    function renderServices() {
+      const el = document.getElementById("services");
+      el.innerHTML = SERVICES.map((s) => `
+        <div class="svc">
+          <div class="port">:${s.port}</div>
+          <div class="name">${s.name}</div>
+          <div class="proto">${s.proto}</div>
+        </div>
+      `).join("");
+    }
+
+    function parsePrometheus(text) {
+      const out = {};
+      for (const line of text.split("\n")) {
+        if (!line || line.startsWith("#")) continue;
+        const parts = line.trim().split(/\s+/);
+        if (parts.length < 2) continue;
+        const name = parts[0].split("{")[0];
+        const value = Number(parts[parts.length - 1]);
+        if (!Number.isNaN(value)) out[name] = value;
+      }
+      return out;
+    }
+
+    function setVal(id, n) {
+      document.getElementById(id).textContent = Number.isFinite(n) ? String(Math.floor(n)) : "0";
+    }
+
+    async function refresh() {
+      const status = document.getElementById("status");
+      try {
+        const res = await fetch("/api/metrics", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const metrics = parsePrometheus(await res.text());
+        setVal("total", metrics[METRIC_MAP.total] || 0);
+        setVal("ssh", metrics[METRIC_MAP.ssh] || 0);
+        setVal("http", metrics[METRIC_MAP.http] || 0);
+        setVal("tcp", metrics[METRIC_MAP.tcp] || 0);
+        setVal("telnet", metrics[METRIC_MAP.telnet] || 0);
+        setVal("mcp", metrics[METRIC_MAP.mcp] || 0);
+        status.textContent = "live";
+        status.classList.remove("err");
+        document.getElementById("updated").textContent =
+          "updated " + new Date().toLocaleTimeString();
+      } catch (e) {
+        status.textContent = "metrics unreachable";
+        status.classList.add("err");
+      }
+    }
+
+    renderServices();
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</body>
+</html>

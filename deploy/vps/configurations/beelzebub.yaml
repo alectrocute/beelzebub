@@ -3,7 +3,7 @@ core:
     debug: false
     debugReportCaller: false
     logDisableTimestamp: true
-    logsPath: ./logs
+    logsPath: /logs
   tracings:
     rabbit-mq:
       enabled: false
