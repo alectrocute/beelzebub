@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/beelzebub-labs/beelzebub/v3/internal/parser"
 	"github.com/beelzebub-labs/beelzebub/v3/internal/plugins"
@@ -105,7 +106,9 @@ func buildHTTPResponse(servConf parser.BeelzebubServiceConfiguration, tr tracer.
 
 		if cp, ok := plugin.GetCommand(command.Plugin); ok {
 			cmd := fmt.Sprintf("Method: %s, RequestURI: %s, Body: %s", request.Method, request.RequestURI, body)
-			output, err := cp.Execute(context.Background(), plugin.CommandRequest{
+			ctx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
+			defer cancel()
+			output, err := cp.Execute(ctx, plugin.CommandRequest{
 				Command:  cmd,
 				ClientIP: host,
 				Protocol: "http",

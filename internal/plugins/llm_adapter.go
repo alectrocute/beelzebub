@@ -57,6 +57,7 @@ func (l *llmPlugin) Execute(ctx context.Context, req plugin.CommandRequest) (str
 		RateLimitEnabled:        req.Config.RateLimitEnabled,
 		RateLimitRequests:       req.Config.RateLimitRequests,
 		RateLimitWindowSeconds:  req.Config.RateLimitWindowSeconds,
+		requestCtx:              ctx,
 	}
 
 	return InitLLMHoneypot(*hp).ExecuteModel(req.Command, req.ClientIP)

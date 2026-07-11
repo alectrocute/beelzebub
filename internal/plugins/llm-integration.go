@@ -1,10 +1,12 @@
 package plugins
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"os"
 	"regexp"
@@ -29,6 +31,9 @@ const (
 	openRouterEndpoint                  = "https://openrouter.ai/api/v1/chat/completions"
 	defaultOpenRouterModel              = "openrouter/free"
 	ollamaEndpoint                      = "http://localhost:11434/api/chat"
+	// Cap upstream LLM latency so honeypot handlers cannot hang forever
+	// when OpenRouter/OpenAI/Ollama stall (common on free-tier models).
+	defaultLLMHTTPTimeout = 20 * time.Second
 )
 
 var ErrRateLimited = errors.New("rate limited")
@@ -51,6 +56,7 @@ type LLMHoneypot struct {
 	RateLimitEnabled        bool
 	RateLimitRequests       int
 	RateLimitWindowSeconds  int
+	requestCtx              context.Context
 }
 
 type Choice struct {
@@ -153,7 +159,10 @@ func BuildHoneypot(
 
 func InitLLMHoneypot(config LLMHoneypot) *LLMHoneypot {
 	// Inject the dependencies
-	config.client = resty.New()
+	config.client = resty.New().SetTimeout(defaultLLMHTTPTimeout)
+	if config.requestCtx == nil {
+		config.requestCtx = context.Background()
+	}
 
 	if config.Provider == OpenRouter {
 		if config.Model == "" {
@@ -302,6 +311,7 @@ func (llmHoneypot *LLMHoneypot) openAICaller(messages []Message) (string, error)
 
 	log.Debug(string(requestJSON))
 	response, err := llmHoneypot.client.R().
+		SetContext(llmHoneypot.requestCtx).
 		SetHeader("Content-Type", "application/json").
 		SetBody(requestJSON).
 		SetAuthToken(llmHoneypot.OpenAIKey).
@@ -342,6 +352,7 @@ func (llmHoneypot *LLMHoneypot) openRouterCaller(messages []Message) (string, er
 
 	log.Debug(string(requestJSON))
 	response, err := llmHoneypot.client.R().
+		SetContext(llmHoneypot.requestCtx).
 		SetHeader("Content-Type", "application/json").
 		SetHeader("HTTP-Referer", "https://github.com/beelzebub-labs/beelzebub").
 		SetHeader("X-Title", "Beelzebub Honeypot").
@@ -380,6 +391,7 @@ func (llmHoneypot *LLMHoneypot) ollamaCaller(messages []Message) (string, error)
 
 	log.Debug(string(requestJSON))
 	response, err := llmHoneypot.client.R().
+		SetContext(llmHoneypot.requestCtx).
 		SetHeader("Content-Type", "application/json").
 		SetBody(requestJSON).
 		SetResult(&Response{}).
