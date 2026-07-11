@@ -1,0 +1,20 @@
+services:
+  beelzebub:
+    image: beelzebub-honeypot:local
+    container_name: beelzebub-openrouter
+    restart: unless-stopped
+    ports:
+      - "2223:2223"
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+    volumes:
+      - ./configurations:/configurations:ro
+    command:
+      - /main
+      - run
+      - -c
+      - /configurations/beelzebub.yaml
+      - -s
+      - /configurations/services/
+      - -m
+      - "128"

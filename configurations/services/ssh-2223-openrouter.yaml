@@ -14,4 +14,3 @@ plugin:
   rateLimitEnabled: true
   rateLimitRequests: 10
   rateLimitWindowSeconds: 60
-  openRouterSecretKey: "REDACTED"
