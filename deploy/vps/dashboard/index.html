@@ -242,12 +242,8 @@
     }
 
     .log-row {
-      display: grid;
-      grid-template-columns: 7.5rem 4.5rem 1fr;
-      gap: 0.75rem;
-      padding: 0.85rem 1rem;
+      padding: 0.9rem 1rem;
       border-bottom: 1px solid var(--line);
-      align-items: start;
       animation: fadeIn 0.25s ease;
     }
 
@@ -264,49 +260,69 @@
       to { opacity: 1; transform: none; }
     }
 
+    .log-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem 0.65rem;
+      margin-bottom: 0.45rem;
+    }
+
     .log-time {
       color: var(--muted);
       font-size: 0.7rem;
-      line-height: 1.4;
-      padding-top: 0.15rem;
     }
 
-    .log-proto {
+    .log-badge {
       font-size: 0.65rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      padding: 0.2rem 0.4rem;
+      padding: 0.15rem 0.4rem;
       border: 1px solid var(--line);
-      text-align: center;
-      width: fit-content;
+      color: var(--muted);
     }
 
-    .log-proto.ssh { color: var(--ssh); border-color: rgba(232, 165, 75, 0.35); }
-    .log-proto.http { color: var(--http); border-color: rgba(122, 158, 200, 0.35); }
-    .log-proto.tcp { color: var(--tcp); border-color: rgba(154, 143, 122, 0.35); }
-    .log-proto.telnet { color: var(--telnet); border-color: rgba(200, 122, 122, 0.35); }
-    .log-proto.mcp { color: var(--mcp); border-color: rgba(138, 154, 106, 0.35); }
+    .log-badge.ssh { color: var(--ssh); border-color: rgba(232, 165, 75, 0.35); }
+    .log-badge.http { color: var(--http); border-color: rgba(122, 158, 200, 0.35); }
+    .log-badge.tcp { color: var(--tcp); border-color: rgba(154, 143, 122, 0.35); }
+    .log-badge.telnet { color: var(--telnet); border-color: rgba(200, 122, 122, 0.35); }
+    .log-badge.mcp { color: var(--mcp); border-color: rgba(138, 154, 106, 0.35); }
 
-    .log-body {
-      min-width: 0;
-    }
+    .log-badge.status-start { color: var(--ok); border-color: rgba(124, 184, 122, 0.35); }
+    .log-badge.status-end { color: var(--muted); }
+    .log-badge.status-interaction { color: var(--amber); border-color: rgba(232, 165, 75, 0.35); }
+    .log-badge.status-stateless { color: var(--http); border-color: rgba(122, 158, 200, 0.35); }
 
     .log-title {
-      font-size: 0.85rem;
+      font-size: 0.9rem;
       color: var(--ink);
       word-break: break-word;
+      line-height: 1.35;
     }
 
     .log-title .cmd {
       color: var(--amber);
     }
 
+    .log-title .binary-label {
+      color: var(--ink);
+    }
+
+    .log-title .binary-kind {
+      color: var(--amber);
+    }
+
+    .log-title .binary-size {
+      color: var(--muted);
+      font-size: 0.75rem;
+    }
+
     .log-detail {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem 1rem;
-      margin-top: 0.4rem;
+      gap: 0.35rem 1.1rem;
+      margin-top: 0.45rem;
       color: var(--muted);
       font-size: 0.7rem;
     }
@@ -314,6 +330,20 @@
     .log-detail span strong {
       color: var(--ink);
       font-weight: 400;
+    }
+
+    .log-hex {
+      margin-top: 0.55rem;
+      padding: 0.55rem 0.65rem;
+      background: rgba(0, 0, 0, 0.28);
+      border-left: 2px solid var(--amber-dim);
+      color: var(--muted);
+      font-size: 0.68rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 5.5rem;
+      overflow: auto;
     }
 
     .log-output {
@@ -327,6 +357,13 @@
       word-break: break-word;
       max-height: 6rem;
       overflow: auto;
+    }
+
+    @media (max-width: 640px) {
+      .log-controls input {
+        min-width: 0;
+        width: 100%;
+      }
     }
 
     footer {
@@ -344,18 +381,6 @@
 
     footer a:hover {
       text-decoration: underline;
-    }
-
-    @media (max-width: 640px) {
-      .log-row {
-        grid-template-columns: 1fr;
-        gap: 0.4rem;
-      }
-
-      .log-controls input {
-        min-width: 0;
-        width: 100%;
-      }
     }
   </style>
 </head>
@@ -491,6 +516,7 @@
             status: ev.Status || row.status || "",
             msg: ev.Msg || row.msg || "",
             command: ev.Command || "",
+            commandRaw: ev.CommandRaw || "",
             commandOutput: ev.CommandOutput || "",
             sourceIp: ev.SourceIp || (ev.RemoteAddr || "").split(":")[0] || "",
             sourcePort: ev.SourcePort || "",
@@ -523,21 +549,101 @@
       });
     }
 
-    function eventTitle(ev) {
-      if (ev.command) {
-        return `<span class="cmd">${escapeHtml(ev.command)}</span>`;
+    function isBinaryish(s) {
+      if (!s) return false;
+      if (s.includes("\uFFFD")) return true;
+      let bad = 0;
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c === 9 || c === 10 || c === 13) continue;
+        if (c < 32 || c === 127) bad++;
       }
+      return bad / s.length > 0.08 || bad >= 4;
+    }
+
+    function decodeCommandRaw(raw) {
+      if (!raw) return null;
+      const bytes = [];
+      for (let i = 0; i < raw.length; ) {
+        if (raw[i] === "\\" && raw[i + 1] === "x" && i + 3 < raw.length) {
+          const hex = raw.slice(i + 2, i + 4);
+          if (/^[0-9a-fA-F]{2}$/.test(hex)) {
+            bytes.push(parseInt(hex, 16));
+            i += 4;
+            continue;
+          }
+        }
+        bytes.push(raw.charCodeAt(i) & 0xff);
+        i++;
+      }
+      return bytes;
+    }
+
+    function identifyPayload(bytes, text) {
+      if (bytes && bytes.length >= 3 && bytes[0] === 0x16 && bytes[1] === 0x03 && bytes[2] <= 0x04) {
+        return "TLS ClientHello";
+      }
+      if (bytes && bytes.length >= 2 && bytes[0] === 0x16 && bytes[1] === 0x03) {
+        return "TLS record";
+      }
+      if (text && text.startsWith("SSH-")) return "SSH banner";
+      if (text && /^(GET|POST|PUT|HEAD|OPTIONS|DELETE|CONNECT|PATCH)\s/i.test(text)) return "HTTP request";
+      if (bytes && bytes.length >= 4 && bytes[0] === 0x00 && bytes[1] === 0x00) return "binary frame";
+      return "binary payload";
+    }
+
+    function toHexPreview(bytes, max = 48) {
+      const slice = bytes.slice(0, max);
+      const hex = slice.map((b) => b.toString(16).padStart(2, "0")).join(" ");
+      return bytes.length > max ? hex + " …" : hex;
+    }
+
+    function describeCommand(ev) {
+      const cmd = ev.command || "";
+      const raw = ev.commandRaw || "";
+      let bytes = decodeCommandRaw(raw);
+      const binary = Boolean(raw) || isBinaryish(cmd);
+
+      if (binary && !bytes && cmd) {
+        bytes = [];
+        for (let i = 0; i < cmd.length; i++) bytes.push(cmd.charCodeAt(i) & 0xff);
+      }
+
+      if (binary) {
+        const size = bytes ? bytes.length : cmd.length;
+        const kind = identifyPayload(bytes, cmd);
+        return {
+          binary: true,
+          title: `<span class="binary-label">binary</span> <span class="binary-kind">${escapeHtml(kind)}</span> <span class="binary-size">${size} bytes</span>`,
+          hex: bytes ? toHexPreview(bytes) : "",
+        };
+      }
+
+      if (cmd) {
+        const shown = cmd.length > 160 ? cmd.slice(0, 160) + "…" : cmd;
+        return { binary: false, title: `<span class="cmd">${escapeHtml(shown)}</span>`, hex: "" };
+      }
+
       if (ev.httpMethod || ev.requestURI) {
-        return `${escapeHtml(ev.httpMethod || "HTTP")} <span class="cmd">${escapeHtml(ev.requestURI || "/")}</span>`;
+        return {
+          binary: false,
+          title: `${escapeHtml(ev.httpMethod || "HTTP")} <span class="cmd">${escapeHtml(ev.requestURI || "/")}</span>`,
+          hex: "",
+        };
       }
-      return escapeHtml(ev.msg || ev.description || "event");
+
+      return {
+        binary: false,
+        title: escapeHtml(ev.msg || ev.description || "event"),
+        hex: "",
+      };
     }
 
     function eventMatches(ev, proto, q) {
       if (proto && ev.protocol !== proto) return false;
       if (!q) return true;
       const hay = [
-        ev.sourceIp, ev.user, ev.command, ev.msg, ev.requestURI,
+        ev.sourceIp, ev.user, ev.command, ev.commandRaw, ev.msg, ev.requestURI,
         ev.httpMethod, ev.description, ev.handler, ev.status, ev.userAgent,
       ].join(" ").toLowerCase();
       return hay.includes(q);
@@ -563,28 +669,37 @@
 
       feed.innerHTML = filtered.map((ev) => {
         const protoClass = (ev.protocol || "tcp").toLowerCase();
+        const statusClass = "status-" + (ev.status || "").toLowerCase();
+        const desc = describeCommand(ev);
+
         const bits = [];
-        if (ev.sourceIp) bits.push(`<span>from <strong>${escapeHtml(ev.sourceIp)}${ev.sourcePort ? ":" + escapeHtml(ev.sourcePort) : ""}</strong></span>`);
-        if (ev.status) bits.push(`<span>status <strong>${escapeHtml(ev.status)}</strong></span>`);
+        if (ev.sourceIp) {
+          bits.push(`<span>from <strong>${escapeHtml(ev.sourceIp)}${ev.sourcePort ? ":" + escapeHtml(ev.sourcePort) : ""}</strong></span>`);
+        }
         if (ev.user) bits.push(`<span>user <strong>${escapeHtml(ev.user)}</strong></span>`);
         if (ev.password) bits.push(`<span>pass <strong>${escapeHtml(ev.password)}</strong></span>`);
         if (ev.handler) bits.push(`<span>handler <strong>${escapeHtml(ev.handler)}</strong></span>`);
-        if (ev.msg && ev.command) bits.push(`<span>${escapeHtml(ev.msg)}</span>`);
+        if (ev.msg && !desc.binary) bits.push(`<span>${escapeHtml(ev.msg)}</span>`);
         if (ev.userAgent) bits.push(`<span>ua <strong>${escapeHtml(ev.userAgent.slice(0, 80))}</strong></span>`);
 
-        const output = ev.commandOutput
+        const hex = desc.hex
+          ? `<div class="log-hex">${escapeHtml(desc.hex)}</div>`
+          : "";
+        const output = ev.commandOutput && !isBinaryish(ev.commandOutput)
           ? `<div class="log-output">${escapeHtml(ev.commandOutput.slice(0, 800))}</div>`
           : "";
 
         return `
           <article class="log-row">
-            <div class="log-time">${formatTime(ev.datetime)}</div>
-            <div class="log-proto ${protoClass}">${escapeHtml(ev.protocol || "?")}</div>
-            <div class="log-body">
-              <div class="log-title">${eventTitle(ev)}</div>
-              ${bits.length ? `<div class="log-detail">${bits.join("")}</div>` : ""}
-              ${output}
+            <div class="log-top">
+              <span class="log-time">${formatTime(ev.datetime)}</span>
+              <span class="log-badge ${protoClass}">${escapeHtml(ev.protocol || "?")}</span>
+              ${ev.status ? `<span class="log-badge ${statusClass}">${escapeHtml(ev.status)}</span>` : ""}
             </div>
+            <div class="log-title">${desc.title}</div>
+            ${bits.length ? `<div class="log-detail">${bits.join("")}</div>` : ""}
+            ${hex}
+            ${output}
           </article>
         `;
       }).join("");
